@@ -21,7 +21,7 @@ ${c.bold('Usage')}
 
 ${c.bold('Optimize flags')}
   -p, --preset <name>       hero | product | ambient          ${c.dim('(default: product)')}
-  -o, --out <dir>           Output directory                  ${c.dim('(default: next to input)')}
+  -o, --out <dir>           Output directory                  ${c.dim('(default: next to input, never over it)')}
       --geometry <m>        meshopt | draco | none
       --ratio <0-1>         Target triangle ratio for simplification
       --no-simplify         Skip simplification
@@ -32,7 +32,7 @@ ${c.bold('Optimize flags')}
       --max-size <KB>       Size budget (exit code 2 when exceeded)
       --max-triangles <n>   Triangle budget
       --max-texture-memory <MB>  Texture GPU memory budget
-      --no-fit              Do not auto-simplify to meet the triangle budget
+      --no-fit              Do not auto-fit the budget (simplify further, shrink textures)
       --ar                  Also write <name>.ar.glb (+ .usdz with playwright-core) and an AR button
       --poster              Render <name>.webp with headless Chromium (needs playwright-core)
       --public-path <url>   URL prefix used in the generated embed snippet

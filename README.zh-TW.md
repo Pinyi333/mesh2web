@@ -32,14 +32,14 @@
 **1. 優化**（不用安裝）：
 
 ```bash
-npx @mesh2web/cli optimize model.glb
+npx @mesh2web/cli optimize model.glb    # 在旁邊輸出 model.min.glb，不會覆蓋原本的 model.glb
 ```
 
 **2. 嵌入**（一個 script、一個元素）：
 
 ```html
 <script type="module" src="https://cdn.jsdelivr.net/npm/@mesh2web/element@0.1/dist/web-model.js"></script>
-<web-model src="model.glb" alt="描述你的模型" autorotate></web-model>
+<web-model src="model.min.glb" alt="描述你的模型" autorotate></web-model>
 ```
 
 這樣就完成了：poster 優先的延遲載入、自適應品質與無障礙預設都已內建。想用介面操作？把檔案拖進 [Studio](https://pinyi333.github.io/mesh2web/studio/) 即可。
@@ -59,18 +59,18 @@ npx @mesh2web/cli optimize model.glb
 ## 完整流程
 
 ```bash
-npx @mesh2web/cli optimize robot.glb        # 預設 preset：product
+npx @mesh2web/cli optimize robot.glb -o public/3d   # 預設 preset：product
 ```
 
 ```
-robot.glb … clean → normals → simplify → fit-budget → textures → lod → compress:meshopt · 2.7s
+robot.glb … clean → normals → simplify → fit-budget → textures → compress:meshopt → lod · 2.8s
   Size        34.01 MB → 556.0 KB  -98%
   Triangles   348,288 → 77,600  -78%
   Draw calls  2 → 1
   Load time   2.9 s slow 4G · 543 ms fast 4G
   → robot.glb 556.0 KB · 77,600 tris
-  → robot.lod1.glb 352.6 KB · 38,800 tris
-  → robot.lod2.glb 231.1 KB · 15,519 tris
+  → robot.lod1.glb 274.6 KB · 38,800 tris
+  → robot.lod2.glb 121.6 KB · 15,519 tris
   ✓ Within budget
 ```
 
@@ -107,14 +107,14 @@ mesh2web presets --json          # 以 JSON 輸出完整 preset 定義，方便�
 | 參數 | |
 |---|---|
 | `-p, --preset` | `hero` · `product`（預設）· `ambient` |
-| `-o, --out` | 輸出資料夾 |
+| `-o, --out` | 輸出資料夾（預設：輸入檔旁邊；如果會蓋掉原本的 `.glb`，改存成 `name.min.glb`） |
 | `--geometry` | `meshopt`（預設）· `draco` · `none` |
 | `--ratio` / `--no-simplify` | 減面目標比例（0–1）／不減面 |
 | `--texture-size` / `--texture-format` | 例如 `1024`；`webp` · `jpeg` · `png` · `ktx2` · `keep` |
 | `--texture-mode` | 只用於 KTX2：`auto`（預設：顏色貼圖用 ETC1S、法線貼圖用 UASTC）· `etc1s` · `uastc` |
 | `--no-lod` | 不產生 LOD 檔 |
 | `--max-size` / `--max-triangles` / `--max-texture-memory` | 預算（KB、面數、貼圖 GPU 記憶體 MB）。超出時結束碼為 `2` |
-| `--no-fit` | 超出面數預算時，不自動再減面 |
+| `--no-fit` | 不自動擠進預算（面數超出不再減面；檔案大小或貼圖記憶體超出不縮貼圖） |
 | `--ar` | 另外輸出給 Android Scene Viewer 的 `name.ar.glb`、給 iOS Quick Look 的 `name.usdz`（需要 `playwright-core`），並在嵌入碼加上 `ar` |
 | `--poster` | 用無頭 Chromium 輸出 `<name>.webp`（需要 `playwright-core`） |
 | `--public-path` | 嵌入碼裡使用的網址前綴 |
@@ -154,8 +154,8 @@ mesh2web presets --json          # 以 JSON 輸出完整 preset 定義，方便�
 1. **健檢**：面數、draw call、貼圖尺寸與 GPU 記憶體、缺法線、非 PBR 材質、公分單位、Z 軸朝上、未使用的資料。
 2. **清理**：去重、攤平階層、依材質合併網格、焊接頂點、清除未使用資源，缺法線時補上平滑法線。
 3. **減面**：用 meshoptimizer 在誤差上限內減面；仍超出預算時再自動*擠進預算*。
-4. **貼圖**：縮放並重新編碼成 WebP（Node 用 `sharp`，Studio 用 OffscreenCanvas），或轉成 **KTX2**（Basis Universal），讓貼圖在 GPU 上維持壓縮。詳見 [KTX2 貼圖](#ktx2)。
-5. **LOD**：為效能較弱的裝置產生低面數版本。
+4. **貼圖**：縮放並重新編碼成 WebP（Node 用 `sharp`，Studio 用 OffscreenCanvas），或轉成 **KTX2**（Basis Universal），讓貼圖在 GPU 上維持壓縮。詳見 [KTX2 貼圖](#ktx2)。如果仍超出檔案大小或貼圖記憶體預算，而且大部分是貼圖，會逐級縮小貼圖（2048 → 1024 → 512 px，不會更小），報告會註明；`--no-fit` 可關閉。
+5. **LOD**：為效能較弱的裝置產生低面數版本。貼圖會跟著縮小（比例 0.5 → 1024 px、0.2 → 512 px），LOD 下載量與 GPU 記憶體才真的會變少。
 6. **壓縮**：`EXT_meshopt_compression`（預設）或 Draco。
 7. **報告**：JSON 與 HTML，含處理前後對照、貼圖 GPU 記憶體與預估載入時間。
 

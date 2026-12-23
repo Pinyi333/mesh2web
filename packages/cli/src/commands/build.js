@@ -5,12 +5,23 @@ import { CONFIG_FILE, DEFAULT_CONFIG, loadConfig } from '../config.js';
 import { c } from '../format.js';
 import { optimizeOne } from './optimize.js';
 
-/** @param {string} dir */
-async function listModels(dir) {
+/** Whether `file` is `dir` or inside it. */
+const isInside = (file, dir) => {
+  const rel = path.relative(dir, file);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+};
+
+/**
+ * @param {string} dir
+ * @param {string} [skipDir]  Output folder nested in the input folder: its
+ *        files are results, not sources.
+ */
+async function listModels(dir, skipDir) {
   const entries = await readdir(dir, { withFileTypes: true, recursive: true });
   return entries
     .filter((e) => e.isFile() && SUPPORTED_INPUTS.includes(path.extname(e.name).toLowerCase()))
     .map((e) => path.join(e.parentPath ?? e.path, e.name))
+    .filter((file) => !skipDir || !isInside(file, skipDir))
     .sort();
 }
 
@@ -50,7 +61,13 @@ function buildFile(config, baseDir, file, json) {
 export async function buildCommand(_args, flags) {
   const { config, dir } = await loadConfig(flags.config);
   const inputDir = path.resolve(dir, config.input);
-  const files = await listModels(inputDir);
+  const outputDir = path.resolve(dir, config.output);
+  if (outputDir === inputDir) {
+    // Results would overwrite the sources and be picked up as new sources.
+    throw new Error(`"output" must be a different folder from "input" (both are ${config.input}).`);
+  }
+  const skipDir = isInside(outputDir, inputDir) ? outputDir : undefined;
+  const files = await listModels(inputDir, skipDir);
   if (!files.length) console.log(c.yellow(`No models found in ${config.input} (${SUPPORTED_INPUTS.join(', ')}).`));
 
   let failed = 0;
@@ -73,6 +90,7 @@ export async function buildCommand(_args, flags) {
   const queue = new Map();
   const rebuild = (file) => {
     if (!SUPPORTED_INPUTS.includes(path.extname(file).toLowerCase())) return;
+    if (skipDir && isInside(path.resolve(file), skipDir)) return; // our own output
     clearTimeout(queue.get(file));
     // Debounce: DCC tools often write a file in several chunks.
     queue.set(file, setTimeout(() => {

@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Logger, NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
@@ -19,7 +19,72 @@ export * from './index.js';
 export const SUPPORTED_INPUTS = ['.glb', '.gltf', '.obj'];
 
 let ioPromise;
-const logger = new Logger(Logger.Verbosity.WARN);
+/**
+ * glTF-Transform logger whose warnings can be routed to the caller instead of
+ * being printed raw in the middle of the CLI's progress line.
+ */
+class ForwardingLogger extends Logger {
+  /** @type {((msg: string) => void) | null} */
+  sink = null;
+
+  /** @param {string} text */
+  warn(text) {
+    if (this.sink) this.sink(text);
+    else super.warn(text);
+  }
+}
+const logger = new ForwardingLogger(Logger.Verbosity.WARN);
+
+/**
+ * Plain-language versions of glTF-Transform warnings users actually hit.
+ * @param {string} msg
+ */
+function explainWarning(msg) {
+  if (/quantize: Skipping TEXCOORD_\d; out of \[0,1\] range/.test(msg)) {
+    return 'Some UVs lie outside 0–1 (tiling textures), so they stay 32-bit instead of being quantized. The model is correct; it is only slightly larger.';
+  }
+  return msg;
+}
+
+/**
+ * Throw a readable error when `file` does not exist (instead of a raw ENOENT).
+ * @param {string} file
+ */
+async function assertFile(file) {
+  try {
+    if (!(await stat(file)).isFile()) throw new Error(`Not a file: ${file}`);
+  } catch (err) {
+    if (err.code === 'ENOENT') throw new Error(`File not found: ${file}`);
+    throw err;
+  }
+}
+
+/**
+ * Size of a model *with everything it loads*: a `.gltf` counts its `.bin`
+ * buffers and image files, an `.obj` its `.mtl`. Otherwise a `.gltf` would
+ * report only its small JSON and every result would look like it grew.
+ * @param {string} file
+ * @returns {Promise<number>}
+ */
+export async function sourceSize(file) {
+  const ext = path.extname(file).toLowerCase();
+  const text = ext === '.gltf' || ext === '.obj' ? await readFile(file, 'utf8') : null;
+  let bytes = (await stat(file)).size;
+  /** @type {string[]} */
+  let uris = [];
+  if (ext === '.gltf') {
+    try {
+      const json = JSON.parse(text);
+      uris = [...(json.buffers || []), ...(json.images || [])].map((r) => r.uri).filter((u) => u && !u.startsWith('data:'));
+    } catch { /* invalid JSON: reading it fails later with a clearer error */ }
+  } else if (ext === '.obj') {
+    uris = [...text.matchAll(/^mtllib\s+(.+)$/gm)].map((m) => m[1].trim());
+  }
+  for (const uri of new Set(uris)) {
+    try { bytes += (await stat(path.resolve(path.dirname(file), decodeURIComponent(uri)))).size; } catch { /* missing: reported on read */ }
+  }
+  return bytes;
+}
 
 /**
  * A NodeIO with every glTF extension plus Draco and Meshopt codecs registered.
@@ -48,6 +113,7 @@ export function createIO() {
  * @param {string} file
  */
 export async function readModel(file) {
+  await assertFile(file);
   const ext = path.extname(file).toLowerCase();
   if (ext === '.obj') {
     const objText = await readFile(file, 'utf8');
@@ -175,7 +241,7 @@ async function toArDocument(doc, textures) {
 export async function inspectFile(file) {
   const doc = await readModel(file);
   const bytes = (await writeGLB(doc)).byteLength;
-  const original = (await readFile(file)).byteLength;
+  const original = await sourceSize(file);
   return { file, bytes: original, glbBytes: bytes, stats: inspectDocument(doc) };
 }
 
@@ -187,7 +253,8 @@ export async function inspectFile(file) {
  * @param {string} input
  * @param {Object} [options]
  * @param {string} [options.outDir]  Defaults to the input's directory.
- * @param {string} [options.name]    Output base name. Defaults to the input name.
+ * @param {string} [options.name]    Output base name. Defaults to the input name, or
+ *        `<input>.min` when writing next to a `.glb` would overwrite the source.
  * @param {string} [options.publicPath]  URL prefix used in the embed snippet.
  * @param {boolean} [options.report=true]
  * @param {boolean | { usdz?: (glbFile: string, usdzFile: string) => Promise<boolean> }} [options.ar]
@@ -202,7 +269,7 @@ export async function inspectFile(file) {
 export async function optimizeFile(input, options = {}) {
   const {
     outDir = path.dirname(input),
-    name = path.basename(input, path.extname(input)),
+    name: requestedName,
     publicPath = '',
     report: writeReports = true,
     ar = false,
@@ -211,12 +278,35 @@ export async function optimizeFile(input, options = {}) {
   } = options;
 
   const resolved = resolveOptions(optimize);
-  const sourceBytes = (await readFile(input)).byteLength;
+  await assertFile(input);
+  // Never overwrite the source: `optimize model.glb` next to itself writes model.min.glb.
+  let name = requestedName ?? path.basename(input, path.extname(input));
+  if (path.resolve(outDir, `${name}.glb`) === path.resolve(input)) name = `${name}.min`;
+  const sourceBytes = await sourceSize(input);
+
+  // Collect glTF-Transform warnings, explain them once each, and pass them on.
+  const seen = new Set();
+  logger.sink = (msg) => {
+    const text = explainWarning(msg);
+    if (seen.has(text)) return;
+    seen.add(text);
+    onWarn?.(text);
+  };
+  try {
+    return await optimizeLoaded(input, { outDir, name, publicPath, writeReports, ar, onStep, onWarn, optimize, resolved, sourceBytes });
+  } finally {
+    logger.sink = null;
+  }
+}
+
+/** The body of {@link optimizeFile}, run with warnings routed to `onWarn`. */
+async function optimizeLoaded(input, { outDir, name, publicPath, writeReports, ar, onStep, onWarn, optimize, resolved, sourceBytes }) {
   const doc = await readModel(input);
   const before = { bytes: sourceBytes, stats: inspectDocument(doc) };
 
   let arSource = null;
-  const { lods } = await optimizeWithLods(doc, optimize, {
+  const { lods, textureFit } = await optimizeWithLods(doc, optimize, {
+    measure: async (d) => (await writeGLB(d)).byteLength,
     simplifier: MeshoptSimplifier,
     encoder: MeshoptEncoder,
     textureTransform: await createNodeTextureTransform(onWarn),
@@ -263,7 +353,8 @@ export async function optimizeFile(input, options = {}) {
     }
   }
 
-  const report = createReport({ name, preset: resolved.preset, before, after, budget: resolved.budget, outputs });
+  const adjustments = textureFit ? [{ kind: 'texture-size', ...textureFit }] : [];
+  const report = createReport({ name, preset: resolved.preset, before, after, budget: resolved.budget, outputs, adjustments });
   const prefix = publicPath && !publicPath.endsWith('/') ? `${publicPath}/` : publicPath;
   const embed = createEmbedSnippet({
     src: prefix + mainFile,
@@ -280,7 +371,7 @@ export async function optimizeFile(input, options = {}) {
   }
 
   return {
-    report, embed, outDir,
+    report, embed, outDir, name,
     files: outputs.map((o) => path.join(outDir, o.file)),
     arFile: arFile ? path.join(outDir, arFile) : undefined,
   };

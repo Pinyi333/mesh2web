@@ -17,10 +17,10 @@ import { renderPoster, renderUSDZ } from '../poster.js';
  * @returns {Promise<import('@mesh2web/core').Report>}
  */
 export async function optimizeOne(input, opts) {
-  const name = path.basename(input, path.extname(input));
   const started = Date.now();
   if (!opts.json) process.stdout.write(`\n${c.bold(path.basename(input))} ${c.dim('…')} `);
   const steps = [];
+  const warnings = [];
   const result = await optimizeFile(input, {
     outDir: opts.outDir ?? path.dirname(input),
     publicPath: opts.publicPath,
@@ -28,12 +28,16 @@ export async function optimizeOne(input, opts) {
     // USDZ needs headless Chromium (same as posters); skipped quietly without it.
     ar: opts.ar ? { usdz: (glb, usdz) => renderUSDZ(glb, usdz) } : false,
     onStep: (s) => steps.push(s),
-    onWarn: (msg) => { if (!opts.json) console.warn(`\n  ${c.yellow('!')} ${msg}`); },
+    // Held until the progress line is finished, so it is not broken up.
+    onWarn: (msg) => warnings.push(msg),
   });
-  if (!opts.json) console.log(c.dim(`${steps.join(' → ')} · ${((Date.now() - started) / 1000).toFixed(1)}s`));
+  if (!opts.json) {
+    console.log(c.dim(`${steps.join(' → ')} · ${((Date.now() - started) / 1000).toFixed(1)}s`));
+    for (const msg of warnings) console.warn(`  ${c.yellow('!')} ${msg}`);
+  }
 
   if (opts.poster) {
-    const posterFile = path.join(result.outDir, `${name}.${opts.poster.format || 'webp'}`);
+    const posterFile = path.join(result.outDir, `${result.name}.${opts.poster.format || 'webp'}`);
     try {
       const written = await renderPoster(result.files[0], posterFile, opts.poster);
       result.report.outputs.push({ file: path.basename(written), bytes: (await stat(written)).size, triangles: 0 });

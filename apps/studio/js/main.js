@@ -27,7 +27,7 @@ const ui = {
   textureSize: $('[data-texture-size]'), textureFormat: $('[data-texture-format]'), ar: $('[data-ar]'), geometry: $('[data-geometry]'), lod: $('[data-lod]'), fit: $('[data-fit]'),
   run: $('[data-run]'), lighting: $('[data-lighting]'), alt: $('[data-alt]'),
   result: $('[data-result]'), resultSize: $('[data-result-size]'), resultSaved: $('[data-result-saved]'),
-  resultStats: $('[data-result-stats]'), budget: $('[data-budget]'),
+  resultStats: $('[data-result-stats]'), budget: $('[data-budget]'), resultNote: $('[data-result-note]'),
   exportBtn: $('[data-export]'), copyEmbed: $('[data-copy-embed]'), embed: $('[data-embed]'),
   toast: $('[data-toast]'),
 };
@@ -199,10 +199,10 @@ async function runOptimize() {
   ui.run.disabled = true;
   const started = performance.now();
 
-  const stepLabels = ['clean', 'normals', 'simplify', 'fit-budget', 'textures', 'lod', 'compress', 'ar'];
+  const stepLabels = ['clean', 'normals', 'simplify', 'fit-budget', 'textures', 'fit-textures', 'lod', 'compress', 'ar'];
   const onStep = (step) => {
     const name = step.split(':')[0];
-    const key = name === 'fit-budget' ? 'simplify' : name;
+    const key = { 'fit-budget': 'simplify', 'fit-textures': 'textures' }[name] || name;
     const index = CONFIG.steps.indexOf(key === 'normals' ? 'clean' : key);
     ui.progressStep.textContent = stepLabels.includes(name) ? t(`step.${name}`) : step;
     $$('[data-dot]').forEach((dot, i) => {
@@ -256,6 +256,18 @@ function showResult(report, elapsed) {
         return t('result.trisOver', { actual: fmtNum(v.actual), limit: fmtNum(v.limit) });
       }).join(', '),
     });
+  // What the pipeline changed on its own, and what to try when still over budget.
+  const texShare = after.bytes ? Math.round((after.stats.textureBytes / after.bytes) * 100) : 0;
+  const notes = [
+    ...(report.adjustments || []).filter((a) => a.kind === 'texture-size').map((a) => t('result.texturesFit', { from: a.from, to: a.to })),
+    ...report.budget.violations.map((v) => {
+      if (v.metric === 'size') return texShare >= 50 ? t('result.hintTextures', { percent: texShare }) : t('result.hintGeometry', { percent: 100 - texShare });
+      if (v.metric === 'texture-memory') return t('result.hintGpu');
+      return t('result.hintTris');
+    }),
+  ];
+  ui.resultNote.hidden = !notes.length;
+  ui.resultNote.textContent = notes.join(' ');
   ui.embed.textContent = embedWithCurrentMeta();
 }
 

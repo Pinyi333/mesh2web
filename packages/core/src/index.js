@@ -3,7 +3,9 @@
  * For file-system helpers (read/write/optimize files) import `@mesh2web/core/node`.
  */
 export { inspectDocument } from './inspect.js';
-export { optimizeDocument, optimizeWithLods, createLods, resolveOptions, addSmoothNormals } from './pipeline.js';
+export {
+  optimizeDocument, optimizeWithLods, createLods, resolveOptions, addSmoothNormals, lodTextureSize, MIN_FIT_TEXTURE_SIZE,
+} from './pipeline.js';
 export {
   createReport, renderHtmlReport, checkBudget, estimateLoadTime,
   formatBytes, formatMs, NETWORK_PROFILES,

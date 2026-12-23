@@ -7,7 +7,8 @@
  *
  * @typedef {Object} BudgetResult
  * @property {boolean} ok
- * @property {{ metric: string, limit: number, actual: number }[]} violations
+ * @property {{ metric: string, limit: number, actual: number, hint?: string }[]} violations
+ *           `hint` says what to change to get under the limit.
  *
  * @typedef {Object} Report
  * @property {string} name
@@ -18,7 +19,14 @@
  * @property {Record<string, number>} loadTimeMs  Estimated download time per network profile.
  * @property {BudgetResult} budget
  * @property {{ file: string, bytes: number, triangles: number }[]} outputs
+ * @property {Adjustment[]} adjustments  What the pipeline changed on its own to meet the budget.
  * @property {string} createdAt
+ *
+ * @typedef {Object} Adjustment
+ * @property {'texture-size'} kind
+ * @property {number} from   Texture size (px) before.
+ * @property {number} to     Texture size (px) after.
+ * @property {'size' | 'texture-memory'} reason  Which budget forced it.
  */
 
 /**
@@ -63,6 +71,37 @@ export function checkBudget(result, budget = {}) {
 const ratio = (a, b) => (a > 0 ? Math.max(0, 1 - b / a) : 0);
 
 /**
+ * Suggest the most effective next step for each budget violation, based on
+ * where the bytes actually are.
+ * @param {BudgetResult} budget
+ * @param {InspectResult} stats  Stats of the optimized model.
+ * @param {number} bytes         Size of the optimized model.
+ * @param {Adjustment[]} adjustments
+ */
+function addHints(budget, stats, bytes, adjustments) {
+  const shrunk = adjustments.find((a) => a.kind === 'texture-size');
+  const texShare = bytes > 0 ? (stats.textureBytes || 0) / bytes : 0;
+  for (const v of budget.violations) {
+    if (v.metric === 'size') {
+      if (texShare >= 0.5) {
+        const largest = Math.max(0, ...(stats.textures || []).map((t) => Math.max(t.width || 0, t.height || 0)));
+        const next = 2 ** Math.floor(Math.log2(Math.max(2, largest) - 1));
+        v.hint = `Textures are ${Math.round(texShare * 100)}% of the file. `
+          + (shrunk ? `They were already reduced to ${shrunk.to}px; try` : 'Try')
+          + ` \`--texture-size ${shrunk ? Math.min(next, 512) : next}\`, a lower texture quality, or raise the budget.`;
+      } else {
+        v.hint = `Geometry is ${Math.round((1 - texShare) * 100)}% of the file. Try a lower \`--ratio\` (e.g. 0.3), \`--max-triangles\`, or the \`ambient\` preset.`;
+      }
+    } else if (v.metric === 'triangles') {
+      v.hint = 'Remove `--no-fit` to simplify down to the budget automatically, or lower `--ratio`.';
+    } else if (v.metric === 'texture-memory') {
+      v.hint = '`--texture-format ktx2` keeps textures compressed on the GPU (about 4× less memory), or lower `--texture-size`.';
+    }
+  }
+  return budget;
+}
+
+/**
  * @param {Object} input
  * @param {string} input.name
  * @param {string} input.preset
@@ -70,9 +109,10 @@ const ratio = (a, b) => (a > 0 ? Math.max(0, 1 - b / a) : 0);
  * @param {Snapshot} input.after
  * @param {{ maxSizeKB?: number, maxTriangles?: number }} [input.budget]
  * @param {Report['outputs']} [input.outputs]
+ * @param {Adjustment[]} [input.adjustments]
  * @returns {Report}
  */
-export function createReport({ name, preset, before, after, budget, outputs = [] }) {
+export function createReport({ name, preset, before, after, budget, outputs = [], adjustments = [] }) {
   return {
     name,
     preset,
@@ -84,8 +124,12 @@ export function createReport({ name, preset, before, after, budget, outputs = []
       drawCalls: ratio(before.stats.drawCalls, after.stats.drawCalls),
     },
     loadTimeMs: estimateLoadTime(after.bytes),
-    budget: checkBudget({ bytes: after.bytes, triangles: after.stats.triangles, textureGpuBytes: after.stats.textureGpuBytes }, budget),
+    budget: addHints(
+      checkBudget({ bytes: after.bytes, triangles: after.stats.triangles, textureGpuBytes: after.stats.textureGpuBytes }, budget),
+      after.stats, after.bytes, adjustments,
+    ),
     outputs,
+    adjustments,
     createdAt: new Date().toISOString(),
   };
 }
@@ -123,9 +167,10 @@ export function renderHtmlReport(report) {
   const issues = before.stats.issues.map((i) => `
       <li class="issue issue--${i.level}"><span class="issue__level">${i.level}</span>
         <div><p>${escapeHtml(i.message)}</p>${i.fix ? `<p class="issue__fix">${escapeHtml(i.fix)}</p>` : ''}</div></li>`).join('');
-  const budget = report.budget.ok
+  const adjustments = (report.adjustments || []).map((a) => `<p class="note">Textures reduced from ${a.from}px to ${a.to}px to meet the ${a.reason === 'size' ? 'size' : 'texture memory'} budget.</p>`).join('');
+  const budget = (report.budget.ok
     ? '<p class="budget budget--ok">Within budget</p>'
-    : `<p class="budget budget--fail">Over budget: ${report.budget.violations.map((v) => `${v.metric} ${v.metric === 'triangles' ? num(v.actual) : formatBytes(v.actual)} &gt; ${v.metric === 'triangles' ? num(v.limit) : formatBytes(v.limit)}`).join(', ')}</p>`;
+    : `<p class="budget budget--fail">Over budget: ${report.budget.violations.map((v) => `${v.metric} ${v.metric === 'triangles' ? num(v.actual) : formatBytes(v.actual)} &gt; ${v.metric === 'triangles' ? num(v.limit) : formatBytes(v.limit)}`).join(', ')}</p>${report.budget.violations.filter((v) => v.hint).map((v) => `<p class="note">${escapeHtml(v.hint)}</p>`).join('')}`) + adjustments;
 
   return `<!doctype html>
 <html lang="en">
@@ -155,8 +200,9 @@ export function renderHtmlReport(report) {
   .issue__level { font:11px/1.8 ui-monospace, Menlo, monospace; text-transform:uppercase; color:var(--muted); }
   .issue--warning .issue__level, .issue--error .issue__level { color:var(--bad); }
   .issue__fix { color:var(--muted); margin-top:4px; }
-  .budget { padding:12px 16px; border:1px solid currentColor; display:inline-block; margin-bottom:48px; }
+  .budget { padding:12px 16px; border:1px solid currentColor; display:inline-block; margin-bottom:12px; }
   .budget--ok { color:var(--accent); } .budget--fail { color:var(--bad); }
+  .budget-block { margin-bottom:48px; } .note { color:var(--muted); margin-top:4px; }
   footer { color:var(--muted); font-size:13px; }
   @media (max-width:560px) { .issue { grid-template-columns:1fr; } th, td { padding:12px 4px; font-size:14px; } }
 </style>
@@ -171,7 +217,7 @@ export function renderHtmlReport(report) {
     <div><span class="eyebrow">Slow 4G</span><strong>${formatMs(report.loadTimeMs['slow-4g'])}</strong></div>
     <div><span class="eyebrow">Fast 4G</span><strong>${formatMs(report.loadTimeMs['fast-4g'])}</strong></div>
   </section>
-  ${budget}
+  <div class="budget-block">${budget}</div>
   <table>
     <thead><tr><th>Metric</th><th>Before</th><th>After</th><th>Saved</th></tr></thead>
     <tbody>${rows.map(([label, a, b, r]) => `<tr><td>${label}</td><td>${a}</td><td>${b}</td><td>${r == null ? '' : pct(r)}</td></tr>`).join('')}</tbody>

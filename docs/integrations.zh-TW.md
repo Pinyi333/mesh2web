@@ -5,8 +5,8 @@
 每份教學都從同樣的檔案開始：
 
 ```bash
-npx @mesh2web/cli optimize model.glb --poster
-# → model.glb、model.lod1.glb、model.lod2.glb、model.webp、model.embed.html
+npx @mesh2web/cli optimize model.glb -o 3d --poster
+# → 3d/model.glb、3d/model.lod1.glb、3d/model.lod2.glb、3d/model.webp、3d/model.embed.html
 ```
 
 把 `.glb` 和 `.webp` poster 上傳到網站讀得到的地方，再依你的工具照著做。模型若放在和網頁不同的網域，該主機必須回傳 `Access-Control-Allow-Origin`（GitHub Pages、jsDelivr、Cloudflare R2/Pages 與多數 CDN 都有）。
