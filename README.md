@@ -19,7 +19,8 @@
   <a href="#cli">CLI</a> ·
   <a href="#web-model">&lt;web-model&gt;</a> ·
   <a href="docs/integrations.md">Integrations</a> ·
-  <a href="README.zh-TW.md">繁體中文</a>
+  <a href="README.zh-TW.md">繁體中文</a> ·
+  <a href="README.ja.md">日本語</a>
 </p>
 
 ```
