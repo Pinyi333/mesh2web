@@ -51,3 +51,34 @@ describe('AR', async () => {
     expect(url).toContain(`S.browser_fallback_url=${encodeURIComponent('https://example.com/p')};end;`);
   });
 });
+
+describe('tightRadius (framing)', async () => {
+  const {
+    Bone, BoxGeometry, Float32BufferAttribute, Group, InstancedMesh, Matrix4, MeshBasicMaterial, Skeleton, SkinnedMesh, Vector3,
+  } = await import('three');
+  const { tightRadius } = await import('../src/viewer.js');
+
+  it('measures skinned meshes in their posed size, not their raw data', () => {
+    // Raw positions span ±50 (e.g. centimeters), the skeleton scales them by 0.01.
+    const geometry = new BoxGeometry(100, 100, 100);
+    const count = geometry.attributes.position.count;
+    geometry.setAttribute('skinIndex', new Float32BufferAttribute(new Array(count * 4).fill(0), 4));
+    geometry.setAttribute('skinWeight', new Float32BufferAttribute(new Array(count).fill([1, 0, 0, 0]).flat(), 4));
+    const bone = new Bone();
+    bone.scale.setScalar(0.01);
+    const mesh = new SkinnedMesh(geometry, new MeshBasicMaterial());
+    const root = new Group().add(bone, mesh);
+    root.updateMatrixWorld(true);
+    mesh.bind(new Skeleton([bone], [new Matrix4()]), new Matrix4());
+    expect(tightRadius(root, new Vector3())).toBeCloseTo(Math.sqrt(3) * 0.5, 3);
+  });
+
+  it('includes every instance of an instanced mesh', () => {
+    const mesh = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial(), 2);
+    mesh.setMatrixAt(0, new Matrix4());
+    mesh.setMatrixAt(1, new Matrix4().makeTranslation(10, 0, 0));
+    mesh.updateMatrixWorld(true);
+    // Far corner of the second cube: (10.5, 0.5, 0.5).
+    expect(tightRadius(mesh, new Vector3())).toBeCloseTo(Math.hypot(10.5, 0.5, 0.5), 3);
+  });
+});

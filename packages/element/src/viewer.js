@@ -5,7 +5,7 @@
 import {
   ACESFilmicToneMapping, AgXToneMapping, AmbientLight, AnimationMixer, Box3,
   CanvasTexture, Color, DirectionalLight, FileLoader, Group, LoaderUtils, HemisphereLight, LoopRepeat,
-  Mesh, MeshBasicMaterial, NeutralToneMapping, NoToneMapping, PerspectiveCamera,
+  Matrix4, Mesh, MeshBasicMaterial, NeutralToneMapping, NoToneMapping, PerspectiveCamera,
   PlaneGeometry, PMREMGenerator, PointLight, REVISION, Scene, Sphere, SRGBColorSpace,
   Vector3, WebGLRenderer,
 } from 'three';
@@ -57,17 +57,29 @@ function createShadowTexture(blur) {
 }
 
 /** Largest distance from `center` to any vertex (world space). */
-function tightRadius(root, center) {
+export function tightRadius(root, center) {
   const v = new Vector3();
+  const local = new Vector3();
+  const instance = new Matrix4();
   let max = 0;
   root.traverse((child) => {
     const position = child.isMesh && child.geometry?.attributes.position;
     if (!position) return;
+    // getVertexPosition applies morph targets and, for skinned meshes, the
+    // skeleton's pose. Reading raw positions instead frames characters wrongly
+    // (their bind-pose data can be in any unit or scale), and differently
+    // before and after quantization.
+    const instances = child.isInstancedMesh ? child.count : 1;
     // Sample large meshes; the bound only needs to be close, not exact.
-    const stride = Math.max(1, Math.floor(position.count / 20000));
-    for (let i = 0; i < position.count; i += stride) {
-      v.fromBufferAttribute(position, i).applyMatrix4(child.matrixWorld);
-      max = Math.max(max, v.distanceToSquared(center));
+    const stride = Math.max(1, Math.floor((position.count * instances) / 20000));
+    for (let n = 0; n < instances; n++) {
+      if (child.isInstancedMesh) child.getMatrixAt(n, instance);
+      for (let i = n % stride; i < position.count; i += stride) {
+        child.getVertexPosition(i, local);
+        if (child.isInstancedMesh) local.applyMatrix4(instance);
+        v.copy(local).applyMatrix4(child.matrixWorld);
+        max = Math.max(max, v.distanceToSquared(center));
+      }
     }
   });
   return Math.sqrt(max);

@@ -32,14 +32,14 @@
 **1. Optimize** (no install needed):
 
 ```bash
-npx @mesh2web/cli optimize model.glb
+npx @mesh2web/cli optimize model.glb    # writes model.min.glb next to it; model.glb is never overwritten
 ```
 
 **2. Embed** (one script tag, one element):
 
 ```html
 <script type="module" src="https://cdn.jsdelivr.net/npm/@mesh2web/element@0.1/dist/web-model.js"></script>
-<web-model src="model.glb" alt="Describe your model" autorotate></web-model>
+<web-model src="model.min.glb" alt="Describe your model" autorotate></web-model>
 ```
 
 That's it: poster-first lazy loading, adaptive quality and accessible defaults come built in. Prefer a GUI? Drop a file into [Studio](https://pinyi333.github.io/mesh2web/studio/).
@@ -59,18 +59,18 @@ Putting 3D on the web fails somewhere along a long chain: **export → optimize 
 ## A full run
 
 ```bash
-npx @mesh2web/cli optimize robot.glb        # default preset: product
+npx @mesh2web/cli optimize robot.glb -o public/3d   # default preset: product
 ```
 
 ```
-robot.glb … clean → normals → simplify → fit-budget → textures → lod → compress:meshopt · 2.7s
+robot.glb … clean → normals → simplify → fit-budget → textures → compress:meshopt → lod · 2.8s
   Size        34.01 MB → 556.0 KB  -98%
   Triangles   348,288 → 77,600  -78%
   Draw calls  2 → 1
   Load time   2.9 s slow 4G · 543 ms fast 4G
   → robot.glb 556.0 KB · 77,600 tris
-  → robot.lod1.glb 352.6 KB · 38,800 tris
-  → robot.lod2.glb 231.1 KB · 15,519 tris
+  → robot.lod1.glb 274.6 KB · 38,800 tris
+  → robot.lod2.glb 121.6 KB · 15,519 tris
   ✓ Within budget
 ```
 
@@ -107,14 +107,14 @@ mesh2web presets --json          # preset definitions for scripts
 | Flag | |
 |---|---|
 | `-p, --preset` | `hero` · `product` (default) · `ambient` |
-| `-o, --out` | Output directory |
+| `-o, --out` | Output directory (default: next to the input; a `.glb` that would be overwritten is written as `name.min.glb` instead) |
 | `--geometry` | `meshopt` (default) · `draco` · `none` |
 | `--ratio` / `--no-simplify` | Simplification target (0–1) |
 | `--texture-size` / `--texture-format` | e.g. `1024`, `webp` · `jpeg` · `png` · `ktx2` · `keep` |
 | `--texture-mode` | KTX2 only: `auto` (default: ETC1S for color, UASTC for normal maps) · `etc1s` · `uastc` |
 | `--no-lod` | Skip LOD files |
 | `--max-size` / `--max-triangles` / `--max-texture-memory` | Budgets (KB, triangles, MB of texture GPU memory). Over budget exits with code `2` |
-| `--no-fit` | Don't auto-simplify further to meet the triangle budget |
+| `--no-fit` | Don't auto-fit the budget (no extra simplification for triangles, no smaller textures for size or texture memory) |
 | `--ar` | Also write `name.ar.glb` for Android Scene Viewer, `name.usdz` for iOS Quick Look (needs `playwright-core`) and add `ar` to the embed snippet |
 | `--poster` | Render `<name>.webp` with headless Chromium (needs `playwright-core`) |
 | `--public-path` | URL prefix used in the embed snippet |
@@ -154,8 +154,8 @@ mesh2web presets --json          # preset definitions for scripts
 1. **Inspect**: triangles, draw calls, texture sizes and GPU memory, missing normals, non-PBR materials, centimeter scale, Z-up hints, unused data.
 2. **Clean**: dedup, flatten, join meshes by material, weld, prune, and add smooth normals where missing.
 3. **Simplify**: meshoptimizer with an error bound; then *fit the budget* if still over.
-4. **Textures**: resize and re-encode to WebP (via `sharp` in Node, OffscreenCanvas in Studio), or to **KTX2** (Basis Universal) so textures stay compressed on the GPU. See [KTX2 textures](#ktx2).
-5. **LOD**: simplified variants for weaker devices.
+4. **Textures**: resize and re-encode to WebP (via `sharp` in Node, OffscreenCanvas in Studio), or to **KTX2** (Basis Universal) so textures stay compressed on the GPU. See [KTX2 textures](#ktx2). If the model is still over its size or texture-memory budget and textures are most of it, they are stepped down (2048 → 1024 → 512 px, never lower) and the report says so; `--no-fit` turns this off.
+5. **LOD**: simplified variants for weaker devices. Their textures shrink with them (2048 px → 1024 px at ratio 0.5, → 512 px at 0.2), so a LOD is actually lighter to download and to hold in GPU memory.
 6. **Compress**: `EXT_meshopt_compression` (default) or Draco.
 7. **Report**: JSON + HTML with before/after, texture GPU memory and estimated load times.
 

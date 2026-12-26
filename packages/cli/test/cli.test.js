@@ -126,6 +126,22 @@ describe('mesh2web CLI', () => {
     expect(embed).toContain('src="/3d/ball.glb"');
   });
 
+  it('refuses a build whose output folder is the input folder', async () => {
+    const project = path.join(dir, 'same');
+    await mkdir(path.join(project, 'models'), { recursive: true });
+    await writeFile(path.join(project, 'models/ball.obj'), sphereObj(8));
+    await writeFile(path.join(project, 'mesh2web.config.json'), JSON.stringify({ input: 'models', output: 'models' }));
+    const { code, stderr } = await cli(['build'], project);
+    expect(code).toBe(1);
+    expect(stderr).toContain('must be a different folder');
+  });
+
+  it('reports a missing file plainly', async () => {
+    const { code, stderr } = await cli(['optimize', path.join(dir, 'nope.glb')]);
+    expect(code).toBe(1);
+    expect(stderr).toContain('File not found');
+  });
+
   it('compresses textures to KTX2 with clean --json output and a texture-memory budget', async () => {
     const input = path.join(dir, 'tile.glb');
     await writeFile(input, await texturedGlb());

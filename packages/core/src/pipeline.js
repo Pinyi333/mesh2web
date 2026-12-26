@@ -17,9 +17,11 @@ import { optimizePresets, DEFAULT_OPTIMIZE_PRESET } from '@mesh2web/presets';
  *           `ktx2` keeps textures compressed on the GPU (Basis Universal); `mode` picks
  *           ETC1S/UASTC per texture (`auto`) or forces one.
  * @property {number[]} [lod]   Ratios relative to the optimized model, e.g. [1, 0.5, 0.2].
- * @property {{ maxSizeKB?: number, maxTriangles?: number }} [budget]
- * @property {boolean} [fitBudget]  Keep simplifying (with a looser error bound) until
- *           the triangle budget is met. Default true.
+ * @property {{ maxSizeKB?: number, maxTriangles?: number, maxTextureMemoryMB?: number }} [budget]
+ * @property {boolean} [fitBudget]  Meet the budget automatically: keep simplifying
+ *           (with a looser error bound) until the triangle budget is met, and step
+ *           textures down (to no less than 512 px) until the size and texture-memory
+ *           budgets are met. Default true.
  *
  * @typedef {Object} PipelineDeps
  * @property {any} [simplifier]   MeshoptSimplifier (from `meshoptimizer`).
@@ -31,6 +33,9 @@ import { optimizePresets, DEFAULT_OPTIMIZE_PRESET } from '@mesh2web/presets';
  * @property {(doc: Document) => void | Promise<void>} [beforeTextures]
  *           Called with the cleaned, simplified document right before the texture
  *           step (used to fork the AR variant, which needs PNG/JPEG textures).
+ * @property {(doc: Document) => Promise<number>} [measure]
+ *           Serialized size of a document in bytes (e.g. `io.writeBinary(doc).byteLength`).
+ *           Lets the pipeline shrink textures to meet `budget.maxSizeKB`.
  * @property {(step: string) => void} [onStep]
  */
 
@@ -168,15 +173,7 @@ export async function optimizeDocument(doc, options = {}, deps = {}) {
 
   await deps.beforeTextures?.(doc);
 
-  if (opts.textures && opts.textures.format !== 'keep') {
-    const ktx2 = opts.textures.format === 'ktx2';
-    const factory = ktx2 ? deps.ktx2Transform : deps.textureTransform;
-    const transform = factory?.(opts.textures);
-    if (transform) {
-      step(ktx2 ? 'textures:ktx2' : 'textures');
-      await doc.transform(transform);
-    }
-  }
+  await encodeTextures(doc, opts.textures, deps, () => step(opts.textures.format === 'ktx2' ? 'textures:ktx2' : 'textures'));
 
   await compressGeometry(doc, opts.geometry, deps, step);
   return opts;
@@ -204,16 +201,61 @@ async function compressGeometry(doc, method, deps, step) {
   }
 }
 
+/** Largest power of two that is <= n. */
+const floorPow2 = (n) => 2 ** Math.floor(Math.log2(Math.max(1, n)));
+
+/** Smallest texture size the size budget may push textures down to. */
+export const MIN_FIT_TEXTURE_SIZE = 512;
+
+/**
+ * Texture size for a LOD: textures shrink with the geometry, so a LOD that is
+ * shown small (or on a weak device) does not carry full-resolution images.
+ * `sqrt(ratio)` keeps texel density roughly in step with the triangle count:
+ * 2048 px → 1024 px at ratio 0.5, → 512 px at ratio 0.2. Never below 256 px.
+ * @param {number} maxSize
+ * @param {number} ratio
+ */
+export function lodTextureSize(maxSize, ratio) {
+  return Math.max(256, Math.min(maxSize, floorPow2(maxSize * Math.sqrt(ratio))));
+}
+
+/**
+ * Run the environment-specific texture step (WebP/JPEG/PNG or KTX2).
+ * @param {Document} doc
+ * @param {ReturnType<typeof resolveOptions>['textures']} textures
+ * @param {PipelineDeps} deps
+ * @param {() => void} [onStart]  Called when a texture step is about to run.
+ * @returns {Promise<boolean>} Whether a texture step ran.
+ */
+async function encodeTextures(doc, textures, deps, onStart) {
+  if (!textures || textures.format === 'keep') return false;
+  const factory = textures.format === 'ktx2' ? deps.ktx2Transform : deps.textureTransform;
+  const transform = factory?.(textures);
+  if (!transform) return false;
+  onStart?.();
+  await doc.transform(transform);
+  return true;
+}
+
+/** Sum of encoded texture bytes. @param {Document} doc */
+const textureBytes = (doc) => doc.getRoot().listTextures().reduce((sum, t) => sum + (t.getImage()?.byteLength ?? 0), 0);
+
 /**
  * Produce LOD variants from an **unquantized, cleaned** document. Each ratio < 1
  * yields a simplified copy. Ratio 1 is the main model and is skipped.
+ *
+ * Pass the document as it was *before* the texture step to get LODs whose
+ * textures shrink with them (see {@link lodTextureSize}); `optimizeWithLods`
+ * does this. A document whose textures are already encoded keeps them as-is.
  * @param {Document} source  Document after `clean`/`simplify`, before compression.
  * @param {number[]} ratios
  * @param {OptimizeOptions} options
  * @param {PipelineDeps} deps
+ * @param {{ textures?: boolean }} [lodOpts]  `textures: true` runs the texture
+ *        step on each LOD at {@link lodTextureSize}.
  * @returns {Promise<{ ratio: number, doc: Document }[]>}
  */
-export async function createLods(source, ratios, options, deps) {
+export async function createLods(source, ratios, options, deps, { textures = false } = {}) {
   if (!deps.simplifier) return [];
   const opts = resolveOptions(options);
   const results = [];
@@ -225,6 +267,10 @@ export async function createLods(source, ratios, options, deps) {
       simplify({ simplifier: deps.simplifier, ratio, error: 0.02 }),
       prune(),
     );
+    if (textures && opts.textures) {
+      const maxSize = lodTextureSize(opts.textures.maxSize || 2048, ratio);
+      await encodeTextures(doc, { ...opts.textures, maxSize }, deps);
+    }
     await compressGeometry(doc, opts.geometry, deps, () => {});
     results.push({ ratio, doc });
   }
@@ -232,21 +278,89 @@ export async function createLods(source, ratios, options, deps) {
 }
 
 /**
- * Convenience: run the pipeline and also build LODs, sharing the clean step.
+ * When the model is over its size (or texture-memory) budget and textures are a
+ * large part of it, step the texture size down (2048 → 1024 → 512) until it fits.
+ * Geometry is untouched, so only the texture images are re-encoded from the
+ * pre-texture copy and swapped in.
+ * @param {Document} doc       Finished main document (textures encoded, geometry compressed).
+ * @param {Document} preTex    Copy of `doc` taken right before the texture step.
+ * @param {ReturnType<typeof resolveOptions>} opts
+ * @param {PipelineDeps} deps
+ * @returns {Promise<{ from: number, to: number, reason: 'size' | 'texture-memory' } | null>}
+ */
+async function fitTexturesToBudget(doc, preTex, opts, deps) {
+  const { maxSizeKB, maxTextureMemoryMB } = opts.budget || {};
+  if (!opts.fitBudget || !opts.textures || opts.textures.format === 'keep') return null;
+  if (!(maxSizeKB && deps.measure) && !maxTextureMemoryMB) return null;
+  const targets = doc.getRoot().listTextures();
+  if (!targets.length || targets.length !== preTex.getRoot().listTextures().length) return null;
+
+  const total = await deps.measure?.(doc);
+  const overSize = () => maxSizeKB && total != null && total > maxSizeKB * 1024;
+  const overMemory = (d) => maxTextureMemoryMB && (inspectDocument(d).textureGpuBytes ?? 0) > maxTextureMemoryMB * 1048576;
+  if (!overSize() && !overMemory(doc)) return null;
+  const reason = overMemory(doc) ? 'texture-memory' : 'size';
+  // Only worth it when textures carry real weight; otherwise geometry is the problem.
+  const currentTex = textureBytes(doc);
+  if (reason === 'size' && currentTex < (total - maxSizeKB * 1024) * 0.5) return null;
+
+  const largest = Math.max(...targets.map((t) => Math.max(...(t.getSize() || [0]))));
+  const from = Math.min(opts.textures.maxSize || largest, largest);
+  let size = from;
+  let best = null;
+  while (size > MIN_FIT_TEXTURE_SIZE) {
+    size = floorPow2(size - 1);
+    const work = cloneDocument(preTex);
+    if (!(await encodeTextures(work, { ...opts.textures, maxSize: size }, deps))) return null;
+    best = { work, size };
+    const estimate = total - currentTex + textureBytes(work);
+    const sizeOk = !maxSizeKB || total == null || estimate <= maxSizeKB * 1024;
+    if (sizeOk && !overMemory(work)) break;
+  }
+  if (!best) return null;
+  const sources = best.work.getRoot().listTextures();
+  targets.forEach((texture, i) => {
+    texture.setImage(sources[i].getImage()).setMimeType(sources[i].getMimeType());
+    if (sources[i].getURI()) texture.setURI(sources[i].getURI());
+  });
+  return { from, to: best.size, reason };
+}
+
+/**
+ * Run the pipeline and also build LODs, sharing the clean step.
+ *
+ * - LODs are simplified from the clean, *pre-texture* model, and their
+ *   textures shrink with them, so a LOD is actually lighter to download.
+ * - With `fitBudget` (default) and a size or texture-memory budget, textures
+ *   are stepped down until the main model fits (needs `deps.measure` for size).
  * @param {Document} doc
  * @param {OptimizeOptions} [options]
  * @param {PipelineDeps} [deps]
+ * @returns {Promise<{ options: ReturnType<typeof resolveOptions>, lods: { ratio: number, doc: Document }[],
+ *   textureFit: { from: number, to: number, reason: string } | null }>}
  */
 export async function optimizeWithLods(doc, options = {}, deps = {}) {
   const opts = resolveOptions(options);
   const step = deps.onStep || (() => {});
-  // Optimize everything except compression, so LODs simplify clean geometry.
-  const result = await optimizeDocument(doc, { ...options, geometry: 'none' }, deps);
-  let lods = [];
-  if (opts.lod?.length > 1) {
-    step('lod');
-    lods = await createLods(doc, opts.lod, options, deps);
-  }
+  /** @type {Document | null} */
+  let preTex = null;
+  const result = await optimizeDocument(doc, { ...options, geometry: 'none' }, {
+    ...deps,
+    beforeTextures: async (d) => {
+      preTex = cloneDocument(d);
+      await deps.beforeTextures?.(d);
+    },
+  });
   await compressGeometry(doc, opts.geometry, deps, step);
-  return { options: result, lods };
+
+  const textureFit = preTex ? await fitTexturesToBudget(doc, preTex, opts, deps) : null;
+  if (textureFit) step('fit-textures');
+
+  let lods = [];
+  if (opts.lod?.length > 1 && preTex) {
+    step('lod');
+    const fitted = textureFit && opts.textures ? { ...options, textures: { ...opts.textures, maxSize: textureFit.to } } : options;
+    lods = await createLods(preTex, opts.lod, fitted, deps, { textures: true });
+  }
+  return { options: result, lods, textureFit };
 }

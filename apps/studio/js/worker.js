@@ -89,7 +89,9 @@ async function optimize(id, options, meta = {}) {
   const resolved = resolveOptions(options);
 
   let arSource = null;
-  const { lods } = await optimizeWithLods(doc, options, {
+  const { lods, textureFit } = await optimizeWithLods(doc, options, {
+    // Lets the pipeline shrink textures when the model is over the size budget.
+    measure: async (d) => (await io.writeBinary(d)).byteLength,
     simplifier: MeshoptSimplifier,
     encoder: MeshoptEncoder,
     textureTransform: canvasTextureTransform,
@@ -122,7 +124,8 @@ async function optimize(id, options, meta = {}) {
     arGlb = await io.writeBinary(arSource);
     outputs.push({ file: `${name}.ar.glb`, bytes: arGlb.byteLength, triangles: inspectDocument(arSource).triangles });
   }
-  const report = createReport({ name, preset: resolved.preset, before, after, budget: resolved.budget, outputs });
+  const adjustments = textureFit ? [{ kind: 'texture-size', ...textureFit }] : [];
+  const report = createReport({ name, preset: resolved.preset, before, after, budget: resolved.budget, outputs, adjustments });
   const embed = createEmbedSnippet({
     src: `${name}.glb`, lods: lodFiles.map((l) => l.file), poster: `${name}.webp`,
     alt: meta.alt || name, lighting: meta.lighting || 'studio-soft',
