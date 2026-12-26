@@ -21,6 +21,13 @@ mesh2web：把 3D 模型（GLB／glTF／OBJ）優化成輕量、可一行 HTML �
 
 ## 工作進度紀錄
 
+### 2026-12-08 資安修正 ✅ 完成（PR 待合併）
+
+- 所有 workflow 的 action 改為固定完整 commit SHA（後面註解版本號），由新增的 `.github/dependabot.yml` 每週更新。
+- `release.yml`：`npm install -g npm@latest` 改為固定 `npm@11.21.3`，避免發佈 job（有 `id-token: write`）拉到被竄改的最新版。
+- `.gitignore` 預防性加入 `.env`、`.env.*`、`*.pem`、`*.key`。
+- 驗證：`npm ci`、`npm run lint`、`npm test` 通過；`npm audit` 0 項。**未驗證**：釘 SHA 後的 workflow 尚未在 Actions 上跑過（等 PR 的 CI）。release 要等下次發版才會實跑。
+
 ### 2026-11-26 README 中文版與英文版對齊 ✅ 完成
 
 - 檔案：`README.zh-TW.md`（188 → 約 295 行，與 `README.md` 段落一一對應）
