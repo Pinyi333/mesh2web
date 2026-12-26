@@ -28,11 +28,6 @@ All notable changes are documented here. This project follows
 - **Cleaner CLI output**: glTF-Transform warnings are explained in plain
   language, shown once, after the progress line; a missing file says
   `File not found: …`.
-
-## 0.1.0 (unreleased)
-
-First public version.
-
 - **KTX2 textures**: `--texture-format ktx2` (and `textures.format: "ktx2"`)
   encodes textures with Basis Universal in Node and in the browser (ETC1S for
   color, UASTC for normal maps, `--texture-mode` to force one). Reports and
@@ -45,6 +40,10 @@ First public version.
   writes `name.ar.glb` (Draco + PNG/JPEG) and `name.usdz`.
 - **Studio**: texture format (WebP / KTX2) and "AR files" options; the zip
   then includes `name.ar.glb` and `name.usdz`, and the stats show GPU memory.
+
+## 0.1.0 (2026-11-27)
+
+First public version.
 
 - **@mesh2web/core**: inspect (health check with fixes), clean (dedup, flatten,
   weld, smooth normals, join, prune), meshoptimizer simplification with
