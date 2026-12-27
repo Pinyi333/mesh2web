@@ -5,8 +5,8 @@
 Every guide starts from the same two files:
 
 ```bash
-npx @mesh2web/cli optimize model.glb --poster
-# → model.glb, model.lod1.glb, model.lod2.glb, model.webp, model.embed.html
+npx @mesh2web/cli optimize model.glb -o 3d --poster
+# → 3d/model.glb, 3d/model.lod1.glb, 3d/model.lod2.glb, 3d/model.webp, 3d/model.embed.html
 ```
 
 Upload the `.glb` files and the `.webp` poster somewhere your site can reach, then follow the guide for your stack. If the models live on a different domain from the page, that host must send `Access-Control-Allow-Origin` (GitHub Pages, jsDelivr, Cloudflare R2/Pages and most CDNs do).
