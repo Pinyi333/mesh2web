@@ -15,3 +15,10 @@ test-assets/*.mtl
 examples/basic/models/*.report.*
 examples/basic/models/*.embed.html
 site/
+
+# Secrets — never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
