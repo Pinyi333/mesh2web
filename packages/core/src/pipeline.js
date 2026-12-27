@@ -13,6 +13,9 @@ import { optimizePresets, DEFAULT_OPTIMIZE_PRESET } from '@mesh2web/presets';
  * @property {string} [preset]  `hero` | `product` | `ambient`
  * @property {{ ratio?: number, error?: number } | false} [simplify]
  * @property {'meshopt' | 'draco' | 'none'} [geometry]
+ * @property {number} [normalBits]  Precision of compressed vertex normals, 8–16 (default 8).
+ *           Raise it (12) for mirror-like materials, where 8-bit normals make reflection
+ *           edges look jagged. Meshopt files grow by about half.
  * @property {{ format?: 'webp' | 'png' | 'jpeg' | 'ktx2' | 'keep', maxSize?: number, quality?: number, mode?: 'auto' | 'etc1s' | 'uastc' } | false} [textures]
  *           `ktx2` keeps textures compressed on the GPU (Basis Universal); `mode` picks
  *           ETC1S/UASTC per texture (`auto`) or forces one.
@@ -60,6 +63,7 @@ export function resolveOptions(options = {}) {
     preset: name,
     simplify: mergeObject('simplify'),
     geometry: pick('geometry'),
+    normalBits: options.normalBits ?? null,
     textures: mergeObject('textures'),
     lod: pick('lod'),
     budget: { ...preset.budget, ...(options.budget || {}) },
@@ -175,29 +179,33 @@ export async function optimizeDocument(doc, options = {}, deps = {}) {
 
   await encodeTextures(doc, opts.textures, deps, () => step(opts.textures.format === 'ktx2' ? 'textures:ktx2' : 'textures'));
 
-  await compressGeometry(doc, opts.geometry, deps, step);
+  await compressGeometry(doc, opts, deps, step);
   return opts;
 }
 
 /**
  * @param {Document} doc
- * @param {OptimizeOptions['geometry']} method
+ * @param {Pick<OptimizeOptions, 'geometry' | 'normalBits'>} opts
  * @param {PipelineDeps} deps
  * @param {(s: string) => void} step
  */
-async function compressGeometry(doc, method, deps, step) {
+async function compressGeometry(doc, { geometry: method, normalBits }, deps, step) {
+  const precision = normalBits ? { quantizeNormal: normalBits } : {};
   if (method === 'meshopt' && deps.encoder) {
     step('compress:meshopt');
     await deps.encoder.ready;
-    await doc.transform(meshopt({ encoder: deps.encoder, level: 'high' }));
+    // The 'high' level stores normals with an 8-bit octahedral filter. Finer
+    // normals need 'medium', which quantizes without that filter.
+    const level = normalBits > 8 ? 'medium' : 'high';
+    await doc.transform(meshopt({ encoder: deps.encoder, level, ...precision }));
   } else if (method === 'draco') {
     // Draco is encoded at write time; the IO must have `draco3d.encoder` registered.
     step('compress:draco');
-    await doc.transform(draco({ method: 'edgebreaker' }));
+    await doc.transform(draco({ method: 'edgebreaker', ...precision }));
   } else if (method !== 'none') {
     // No encoder available: quantize only, still a sizeable win.
     step('compress:quantize');
-    await doc.transform(quantize());
+    await doc.transform(quantize(precision));
   }
 }
 
@@ -271,7 +279,7 @@ export async function createLods(source, ratios, options, deps, { textures = fal
       const maxSize = lodTextureSize(opts.textures.maxSize || 2048, ratio);
       await encodeTextures(doc, { ...opts.textures, maxSize }, deps);
     }
-    await compressGeometry(doc, opts.geometry, deps, () => {});
+    await compressGeometry(doc, opts, deps, () => {});
     results.push({ ratio, doc });
   }
   return results;
@@ -351,7 +359,7 @@ export async function optimizeWithLods(doc, options = {}, deps = {}) {
       await deps.beforeTextures?.(d);
     },
   });
-  await compressGeometry(doc, opts.geometry, deps, step);
+  await compressGeometry(doc, opts, deps, step);
 
   const textureFit = preTex ? await fitTexturesToBudget(doc, preTex, opts, deps) : null;
   if (textureFit) step('fit-textures');

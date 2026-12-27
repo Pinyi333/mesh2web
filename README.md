@@ -109,6 +109,7 @@ mesh2web presets --json          # preset definitions for scripts
 | `-p, --preset` | `hero` · `product` (default) · `ambient` |
 | `-o, --out` | Output directory (default: next to the input; a `.glb` that would be overwritten is written as `name.min.glb` instead) |
 | `--geometry` | `meshopt` (default) · `draco` · `none` |
+| `--normal-bits` | Precision of compressed normals, `8` (default) to `16`. Use `12` for chrome and mirrors: 8-bit normals make reflection edges jagged. Meshopt files grow by about half |
 | `--ratio` / `--no-simplify` | Simplification target (0–1) |
 | `--texture-size` / `--texture-format` | e.g. `1024`, `webp` · `jpeg` · `png` · `ktx2` · `keep` |
 | `--texture-mode` | KTX2 only: `auto` (default: ETC1S for color, UASTC for normal maps) · `etc1s` · `uastc` |

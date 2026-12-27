@@ -23,6 +23,7 @@ ${c.bold('Optimize flags')}
   -p, --preset <name>       hero | product | ambient          ${c.dim('(default: product)')}
   -o, --out <dir>           Output directory                  ${c.dim('(default: next to input, never over it)')}
       --geometry <m>        meshopt | draco | none
+      --normal-bits <8-16>  Normal precision; use 12 for chrome and mirrors    (default: 8)
       --ratio <0-1>         Target triangle ratio for simplification
       --no-simplify         Skip simplification
       --texture-size <px>   Max texture size
@@ -49,6 +50,7 @@ const options = {
   out: { type: 'string', short: 'o' },
   config: { type: 'string', short: 'c' },
   geometry: { type: 'string' },
+  'normal-bits': { type: 'string' },
   ratio: { type: 'string' },
   'no-simplify': { type: 'boolean' },
   'texture-size': { type: 'string' },

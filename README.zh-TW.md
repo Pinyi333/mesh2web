@@ -109,6 +109,7 @@ mesh2web presets --json          # 以 JSON 輸出完整 preset 定義，方便�
 | `-p, --preset` | `hero` · `product`（預設）· `ambient` |
 | `-o, --out` | 輸出資料夾（預設：輸入檔旁邊；如果會蓋掉原本的 `.glb`，改存成 `name.min.glb`） |
 | `--geometry` | `meshopt`（預設）· `draco` · `none` |
+| `--normal-bits` | 壓縮後法線的精度，`8`（預設）到 `16`。鉻金屬、鏡面材質請用 `12`：8 位元法線會讓反射邊緣出現鋸齒。Meshopt 檔案約大一半 |
 | `--ratio` / `--no-simplify` | 減面目標比例（0–1）／不減面 |
 | `--texture-size` / `--texture-format` | 例如 `1024`；`webp` · `jpeg` · `png` · `ktx2` · `keep` |
 | `--texture-mode` | 只用於 KTX2：`auto`（預設：顏色貼圖用 ETC1S、法線貼圖用 UASTC）· `etc1s` · `uastc` |

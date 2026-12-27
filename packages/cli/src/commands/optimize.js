@@ -77,6 +77,11 @@ export function buildOptimizeOptions(flags) {
   /** @type {import('@mesh2web/core').OptimizeOptions} */
   const o = { preset: flags.preset };
   if (flags.geometry) o.geometry = flags.geometry;
+  if (flags['normal-bits']) {
+    const bits = Number(flags['normal-bits']);
+    if (!Number.isInteger(bits) || bits < 8 || bits > 16) throw new Error(`Invalid --normal-bits "${flags['normal-bits']}". Use a whole number from 8 to 16.`);
+    o.normalBits = bits;
+  }
   if (flags['no-simplify']) o.simplify = false;
   else if (flags.ratio) o.simplify = { ratio: Number(flags.ratio) };
   if (flags['texture-size'] || flags['texture-format'] || flags['texture-mode']) {

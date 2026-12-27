@@ -36,6 +36,29 @@ describe('lodTextureSize', () => {
 });
 
 describe('optimizeFile', () => {
+  it('normalBits stores finer normals than the 8-bit default', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'mesh2web-normals-'));
+    const io = await createIO();
+    const doc = await noiseQuad(8);
+    const normal = [Math.sin(0.3), Math.cos(0.3), 0];
+    doc.getRoot().listMeshes()[0].listPrimitives()[0].getAttribute('NORMAL')
+      .setArray(new Float32Array([...normal, ...normal, ...normal, ...normal]));
+    const file = path.join(dir, 'quad.glb');
+    await writeFile(file, await io.writeBinary(doc));
+    const error = async (normalBits) => {
+      const outDir = path.join(dir, String(normalBits));
+      const { files } = await optimizeFile(file, { outDir, optimize: { normalBits, simplify: false, lod: [1] } });
+      const out = await io.readBinary(new Uint8Array(await readFile(files[0])));
+      const n = out.getRoot().listMeshes()[0].listPrimitives()[0].getAttribute('NORMAL').getElement(0, []);
+      const length = Math.hypot(n[0], n[1], n[2]);
+      return Math.hypot(...normal.map((v, i) => v - n[i] / length));
+    };
+    const coarse = await error(undefined);
+    const fine = await error(12);
+    expect(fine).toBeLessThan(0.0006);
+    expect(fine).toBeLessThan(coarse);
+  });
+
   it('never overwrites the source model', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'mesh2web-safe-'));
     const input = path.join(dir, 'quad.glb');
