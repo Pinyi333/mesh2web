@@ -1,6 +1,6 @@
 # mesh2web 交接文件
 
-最後更新：2026-11-26
+最後更新：2026-12-27
 
 ## 專案說明
 
@@ -84,6 +84,27 @@ mesh2web：把 3D 模型（GLB／glTF／OBJ）優化成輕量、可一行 HTML �
 - 另：repo 簡介已改成英文（Turn a 34 MB 3D model into a 556 KB web component…）。
 - 沒做：`spacing-audit.js` 的完整間距驗收（只量了標題斷行、導覽列位置與水平溢出）。
 - 踩雷：瀏覽器面板隱藏時 rAF 會暫停，GSAP 動畫卡在半途，截圖前要用 `gsap.globalTimeline.getChildren(true,true,true).forEach(t => t.progress(1))` 跑完。`.hero__scroll` 裡的 `<span>` 是捲動指示線，文字改包在 `<b>`。
+
+### 2026-11-26 `<web-model>` 自訂環境貼圖＋首屏換鉻金屬佔位模型 ✅ 完成（形體待改）
+
+- 分支：`claude/project-thread-pwgvo6`（先用一個 commit 把工作樹還原成 origin/main，再在上面改）
+- element：新增 `environment`（equirect `.hdr`／JPG／PNG／WebP，取代 preset 的 room 環境，強度固定 1，`.hdr` 解碼器拆成獨立 lazy chunk 1.6 KB gzip）、`tone-mapping`（`aces`／`agx`／`neutral`／`none`）。環境圖載入失敗會發 `error`（`code: 'environment-failed'`）並退回 preset，不會擋住模型。shell 仍是 4.1 KB gzip。
+- 首屏：`models/chrome.glb`／`chrome.lod1.glb`／`chrome.webp`＋`models/studio-chrome.hdr`（自製 2048×1024，458 KB）。版面、文案、字體、配色都沒動。sculpture.* 仍供下方區塊使用。
+- 模型數據（`optimize --preset hero`）：3.41 MB／149,008 面 → 286.7 KB／74,504 面（LOD1 149.5 KB／37,252 面），draw call 1 → 1。
+- 佔位說明：Penny 說形體「超怪」，明天要換。換模型只要替換 `apps/docs/models/chrome.glb`、`chrome.lod1.glb`、`chrome.webp`，再改 `index.html` 的 alt 與 `hero.stats`、`lang.js` 的 `hero.modelAlt`／`hero.posterAlt`／`hero.stats`、CHANGELOG 的數字。
+- 形體與環境圖的產生腳本：`/mnt/project-files/mesh2web-promo/hero/chrome-src/`（`sdf.py`、`env.py`、`glb.py`）。
+- 測試：lint 43/43、單元 25/25、e2e 8/8（新增環境貼圖那一項）。
+- 踩雷：marching cubes 的面法線在鉻面上會讓反射邊緣出現鋸齒。改用場的梯度當頂點法線就平滑了。PMREM 的解析度跟環境圖寬度有關（寬 ÷ 4），1024 寬時反射邊緣會糊，所以用 2048。
+
+### 2026-12-27 首屏換上定稿鉻金屬形體 v3 ✅ 完成
+
+- 分支：`claude/project-thread-pwgvo6`（先合併 origin/main 的 PR #13、#17，兩邊功能都保留）
+- 模型：Penny 同意的 v3 形體。原始檔 6.03 MB／263,388 面 → `chrome.glb` 372.6 KB／65,860 面，`chrome.lod1.glb` 196.3 KB／33,356 面，draw call 都是 1。
+- 做法：直接減面會先吃掉平緩區域，鉻面反光的輪廓會變成折角。改成用同一支產生器（`gen.py params_final.py`）調低取樣密度（voxel 0.018／0.0253）輸出均勻網格，與原始檔的表面距離平均 0.00015、最大 0.0015（模型寬約 2），再跑 `optimize --preset hero --no-simplify --no-lod --normal-bits 12`。
+- CLI／core：新增 `--normal-bits`（`normalBits`）。Meshopt 預設 8 位元法線在鉻面上會讓反射邊緣變鋸齒，12 位元就平滑；預設值不變。
+- 環境圖：`studio-chrome.hdr` 2048×512、367 KB。由 v3 的 `studio_env.py` 加上背面燈光後輸出（`studio_env_web.py`，不需要 Blender）。PMREM 只看寬度，高度減半看不出差別。
+- 首屏：`tone-mapping="none"`、`exposure="1"`、`camera-orbit="-8 86 3.5"`。不再整圈自轉，改由 `main.js` 的 `initHeroSway()` 在正面左右各擺 16 度；拖曳後停 4 秒回到正面。減少動態效果的使用者看到靜止的正面。
+- 腳本：`/mnt/project-files/mesh2web-promo/hero/chrome-src/v3/`（`studio_env_web.py`、`npz2glb.py`、`build_web.sh`）。
 
 ## 待辦事項清單
 

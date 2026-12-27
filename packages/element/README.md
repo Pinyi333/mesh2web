@@ -16,7 +16,7 @@ or `npm i @mesh2web/element` and `import '@mesh2web/element'`.
 - KTX2 (Basis) textures, with the transcoder fetched only when a model uses them
 - `ar`: "View in your space" via Android Scene Viewer and iOS AR Quick Look (`ar-src`, `ios-src`)
 - Adaptive quality + LOD selection (`lod-src`), on-demand rendering, off-screen pause
-- Lighting presets: `studio-soft`, `studio-hard`, `outdoor`, `neon`, `flat`
+- Lighting presets: `studio-soft`, `studio-hard`, `outdoor`, `neon`, `flat`, plus a custom `environment` map (`.hdr` or image) and `tone-mapping`
 - Page-first touch gestures, keyboard control, `role="img"`, reduced-motion support
 - Tweenable `camera`, `animation.progress` and `exposure` for GSAP ScrollTrigger
 

@@ -5,7 +5,7 @@
 const CONFIG = {
   ease: { out: 'power3.out', strong: 'power4.out', inOut: 'power4.inOut', expo: 'expo.out' },
   preloader: { min: 1.1, curtain: 0.9 },
-  hero: { duration: 1.25, stagger: 0.09 },
+  hero: { duration: 1.25, stagger: 0.09, sway: 16, swayTime: 6, resumeAfter: 4 }, // sway in degrees, times in seconds
   reveal: { y: 70, duration: 1.1, start: 'top 86%' },
   marquee: { speed: 38 }, // seconds per loop
   magnetic: { strength: 0.3 },
@@ -148,9 +148,41 @@ function initHeroReveal() {
 
   const model = document.getElementById('hero-model');
   // Swing the camera into place once the model is ready: a quiet "hello".
-  model?.ready.then(() => {
-    gsap.from(model.camera, { azimuth: -110, distance: 4.6, duration: 2.4, ease: CONFIG.ease.expo });
+  model?.ready.then(() => initHeroSway(model));
+}
+
+/* Swing in, then sway around the front view instead of spinning all the way:
+   the form is strongest from the front. Dragging is free; once the visitor
+   lets go for a while, the model eases back to the front and sways on. */
+function initHeroSway(model) {
+  const { sway, swayTime, resumeAfter } = CONFIG.hero;
+  const { azimuth: front, polar, distance } = model.camera;
+  let motion = null;
+  let resume = null;
+
+  const start = (from, duration, ease) => {
+    // Nearest full turn, so a model dragged around does not unwind.
+    const home = front + 360 * Math.round((model.camera.azimuth - front) / 360);
+    motion = gsap.timeline()
+      .to(model.camera, { azimuth: home, polar, distance, duration, ease, startAt: from })
+      .to(model.camera, { azimuth: home + sway, duration: swayTime / 2, ease: 'sine.inOut' })
+      .to(model.camera, { azimuth: home - sway, duration: swayTime, ease: 'sine.inOut', repeat: -1, yoyo: true });
+  };
+  const hold = () => { motion?.kill(); resume?.kill(); };
+  const release = () => {
+    resume?.kill();
+    resume = gsap.delayedCall(resumeAfter, () => start(null, 2.4, CONFIG.ease.inOut));
+  };
+
+  model.addEventListener('pointerdown', () => {
+    hold();
+    addEventListener('pointerup', release, { once: true });
+    addEventListener('pointercancel', release, { once: true });
   });
+  model.addEventListener('keydown', () => { hold(); release(); });
+  model.addEventListener('wheel', (e) => { if (e.ctrlKey || e.metaKey) { hold(); release(); } }, { passive: true });
+
+  start({ azimuth: front - 60, distance: distance * 1.3 }, 2.4, CONFIG.ease.expo);
 }
 
 function initHeroParallax() {

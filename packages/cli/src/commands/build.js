@@ -46,6 +46,7 @@ function buildFile(config, baseDir, file, json) {
       preset: merged.preset,
       simplify: merged.simplify,
       geometry: merged.geometry,
+      normalBits: merged.normalBits,
       textures: merged.textures,
       lod: merged.lod,
       budget: merged.budget,

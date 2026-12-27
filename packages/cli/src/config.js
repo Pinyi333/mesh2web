@@ -13,6 +13,7 @@ export const CONFIG_FILE = 'mesh2web.config.json';
  * @property {{ format?: 'webp' | 'jpeg' | 'png' | 'ktx2' | 'keep', maxSize?: number, quality?: number, mode?: 'auto' | 'etc1s' | 'uastc' } | false} [textures]
  * @property {{ ratio?: number, error?: number } | false} [simplify]
  * @property {'meshopt' | 'draco' | 'none'} [geometry]
+ * @property {number} [normalBits]  Normal precision, 8–16 (use 12 for chrome and mirrors).
  * @property {number[]} [lod]
  * @property {{ width?: number, format?: 'webp' | 'png' } | false} [poster]
  * @property {boolean} [ar]  Write AR variants (`.ar.glb`, `.usdz`) and add the AR button.

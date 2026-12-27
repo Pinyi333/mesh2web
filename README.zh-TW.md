@@ -110,6 +110,7 @@ mesh2web presets --json          # 以 JSON 輸出完整 preset 定義，方便�
 | `-p, --preset` | `hero` · `product`（預設）· `ambient` |
 | `-o, --out` | 輸出資料夾（預設：輸入檔旁邊；如果會蓋掉原本的 `.glb`，改存成 `name.min.glb`） |
 | `--geometry` | `meshopt`（預設）· `draco` · `none` |
+| `--normal-bits` | 壓縮後法線的精度，`8`（預設）到 `16`。鉻金屬、鏡面材質請用 `12`：8 位元法線會讓反射邊緣出現鋸齒。Meshopt 檔案約大一半 |
 | `--ratio` / `--no-simplify` | 減面目標比例（0–1）／不減面 |
 | `--texture-size` / `--texture-format` | 例如 `1024`；`webp` · `jpeg` · `png` · `ktx2` · `keep` |
 | `--texture-mode` | 只用於 KTX2：`auto`（預設：顏色貼圖用 ETC1S、法線貼圖用 UASTC）· `etc1s` · `uastc` |
@@ -211,6 +212,8 @@ import '@mesh2web/element'; // 註冊 <web-model>
 | `autorotate`、`autorotate-speed` | 關閉、`12` | 每秒旋轉角度。使用者開啟 `prefers-reduced-motion` 時自動停用 |
 | `camera-orbit` | `0 75 3.7` | `方位角 俯仰角 距離`（度、度、模型半徑倍數） |
 | `exposure` | 依燈光 preset | 色調映射曝光值 |
+| `environment` | | 等距長方投影（equirect）環境圖（`.hdr`、JPG、PNG、WebP），取代 preset 的環境反射。鉻面等鏡面金屬需要高對比的環境圖。preset 的燈光仍保留 |
+| `tone-mapping` | 依燈光 preset | `aces` · `agx` · `neutral` · `none` |
 | `shadow` | 開啟 | 設為 `none` 移除接觸陰影 |
 | `quality` | `auto` | `auto` · `high` · `medium` · `low` |
 | `disable-zoom` | | 停用縮放 |
@@ -223,9 +226,9 @@ import '@mesh2web/element'; // 註冊 <web-model>
 | `ar-placement` | `floor` | `floor`（地面）· `wall`（牆面） |
 | `ar-scale` | `auto` | `auto` 允許在 AR 中縮放，`fixed` 維持真實尺寸 |
 
-**屬性與方法**：`ready`（Promise）、`camera` `{ azimuth, polar, distance, fov }`、`animation` `{ progress, play(), pause(), duration, names }`、`exposure`、`scene`、`renderer`、`quality`、`reducedMotion`、`load()`、`invalidate()`、`renderOnce()`、`snapshot(type, quality)`、`arMode`（`quick-look` · `scene-viewer` · `null`）、`canActivateAR`、`activateAR()`、`exportUSDZ()`。
+**屬性與方法**：`ready`（Promise）、`camera` `{ azimuth, polar, distance, fov }`、`animation` `{ progress, play(), pause(), duration, names }`、`exposure`、`environment`、`scene`、`renderer`、`quality`、`reducedMotion`、`load()`、`invalidate()`、`renderOnce()`、`snapshot(type, quality)`、`arMode`（`quick-look` · `scene-viewer` · `null`）、`canActivateAR`、`activateAR()`、`exportUSDZ()`。
 
-**事件**：`load`、`progress`、`error`（`detail.code`：`no-webgl` · `load-failed`）、`quality-change`、`ar-status`（`session-started` · `failed`；取消事件即可自行開啟 `detail.url`）。
+**事件**：`load`、`progress`、`error`（`detail.code`：`no-webgl` · `load-failed` · `environment-failed`；環境圖載入失敗會退回 preset，不會擋住模型）、`quality-change`、`ar-status`（`session-started` · `failed`；取消事件即可自行開啟 `detail.url`）。
 
 **樣式**：`--web-model-aspect-ratio`（預設 `4 / 3`）、`--web-model-accent`、`--web-model-poster-fit`、`--web-model-fade`，以及 `::part(stage | poster | canvas | prompt | ar-button | progress)`，並可用 `slot="ar-button"` 替換 AR 按鈕內容。
 

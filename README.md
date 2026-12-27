@@ -110,6 +110,7 @@ mesh2web presets --json          # preset definitions for scripts
 | `-p, --preset` | `hero` · `product` (default) · `ambient` |
 | `-o, --out` | Output directory (default: next to the input; a `.glb` that would be overwritten is written as `name.min.glb` instead) |
 | `--geometry` | `meshopt` (default) · `draco` · `none` |
+| `--normal-bits` | Precision of compressed normals, `8` (default) to `16`. Use `12` for chrome and mirrors: 8-bit normals make reflection edges jagged. Meshopt files grow by about half |
 | `--ratio` / `--no-simplify` | Simplification target (0–1) |
 | `--texture-size` / `--texture-format` | e.g. `1024`, `webp` · `jpeg` · `png` · `ktx2` · `keep` |
 | `--texture-mode` | KTX2 only: `auto` (default: ETC1S for color, UASTC for normal maps) · `etc1s` · `uastc` |
@@ -211,6 +212,8 @@ The element shell is **5 KB gzip**. three.js (≈170 KB gzip) loads as a separat
 | `autorotate`, `autorotate-speed` | off, `12` | Degrees per second. Disabled under `prefers-reduced-motion` |
 | `camera-orbit` | `0 75 3.7` | `azimuth polar distance` (degrees, degrees, model radii) |
 | `exposure` | per preset | Tone-mapping exposure |
+| `environment` | | Equirectangular image (`.hdr`, JPG, PNG, WebP) used for reflections instead of the preset's environment. Chrome and other mirror-like metals need a contrasty one. The preset's lights stay |
+| `tone-mapping` | per preset | `aces` · `agx` · `neutral` · `none` |
 | `shadow` | on | `none` removes the contact shadow |
 | `quality` | `auto` | `auto` · `high` · `medium` · `low` |
 | `disable-zoom` | | |
@@ -223,9 +226,9 @@ The element shell is **5 KB gzip**. three.js (≈170 KB gzip) loads as a separat
 | `ar-placement` | `floor` | `floor` · `wall` |
 | `ar-scale` | `auto` | `auto` lets people resize the model in AR, `fixed` keeps real-world scale |
 
-**Properties and methods**: `ready` (Promise), `camera` `{ azimuth, polar, distance, fov }`, `animation` `{ progress, play(), pause(), duration, names }`, `exposure`, `scene`, `renderer`, `quality`, `reducedMotion`, `load()`, `invalidate()`, `renderOnce()`, `snapshot(type, quality)`, `arMode` (`quick-look` · `scene-viewer` · `null`), `canActivateAR`, `activateAR()`, `exportUSDZ()`.
+**Properties and methods**: `ready` (Promise), `camera` `{ azimuth, polar, distance, fov }`, `animation` `{ progress, play(), pause(), duration, names }`, `exposure`, `environment`, `scene`, `renderer`, `quality`, `reducedMotion`, `load()`, `invalidate()`, `renderOnce()`, `snapshot(type, quality)`, `arMode` (`quick-look` · `scene-viewer` · `null`), `canActivateAR`, `activateAR()`, `exportUSDZ()`.
 
-**Events**: `load`, `progress`, `error` (`detail.code`: `no-webgl` · `load-failed`), `quality-change`, `ar-status` (`session-started` · `failed`; cancel it to open `detail.url` yourself).
+**Events**: `load`, `progress`, `error` (`detail.code`: `no-webgl` · `load-failed` · `environment-failed`; a broken environment falls back to the preset and never blocks the model), `quality-change`, `ar-status` (`session-started` · `failed`; cancel it to open `detail.url` yourself).
 
 **Styling**: `--web-model-aspect-ratio` (default `4 / 3`), `--web-model-accent`, `--web-model-poster-fit`, `--web-model-fade`, plus `::part(stage | poster | canvas | prompt | ar-button | progress)`, and `slot="ar-button"` to replace the AR button's content.
 
