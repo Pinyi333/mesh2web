@@ -13,10 +13,18 @@ All notable changes are documented here. This project follows
   (`aces` · `agx` · `neutral` · `none`) overrides the preset. A broken
   environment fires `error` with `code: 'environment-failed'` and falls back to
   the preset without blocking the model.
-- **Site**: the hero model is a liquid-chrome loop (`models/chrome.glb`,
-  287 KB, 74k tris after `optimize --preset hero`; 3.41 MB and 149k tris
-  before) lit by a self-made studio environment (`models/studio-chrome.hdr`,
-  2048×1024). The sculpture used further down the page is unchanged.
+- **Precise normals for mirror-like materials**: `--normal-bits <8-16>` (and
+  `normalBits` in the config and API). Meshopt compression stores normals with
+  8 bits, which makes reflection edges on chrome look jagged; 12 bits keeps them
+  smooth. On the hero model at the same triangle count (79k): 304 KB → 449 KB.
+  The default is unchanged.
+- **Site**: the hero model is a twisted liquid-chrome form
+  (`models/chrome.glb`, 373 KB, 66k tris, 1 draw call; the full-resolution
+  source is 6.03 MB, 263k tris, 1 draw call; LOD1 is 196 KB, 33k tris) lit by a
+  self-made greyscale studio environment (`models/studio-chrome.hdr`, 2048×512,
+  367 KB). It opens on its front and sways around it instead of spinning;
+  dragging is still free, and it eases back to the front after a pause. The
+  sculpture used further down the page is unchanged.
 - **Never overwrites your model**: `mesh2web optimize model.glb` used to write
   the result over `model.glb`. When the output would replace the source it is
   now written as `model.min.glb` (LODs, report and embed follow). `build`
